@@ -52,6 +52,7 @@ async function showWorkspace(user) {
   }
   currentBusinessId = businesses[0].id;
   await loadProductsFromDatabase();
+  await loadSalesFromDatabase();
   authGate.hidden = true;
   const profileName = user.email ? user.email.split("@")[0] : "Business owner";
   document.querySelectorAll(".profile strong").forEach(el => el.textContent = profileName);
@@ -75,6 +76,7 @@ authForm.addEventListener("submit", async (event) => {
       if (error) throw error;
       currentBusinessId = business.id;
       await loadProductsFromDatabase();
+      await loadSalesFromDatabase();
       authGate.hidden = true;
       document.querySelectorAll(".profile strong").forEach(el => el.textContent = currentUser.email.split("@")[0]);
       document.querySelectorAll(".profile small").forEach(el => el.textContent = "Signed in");
@@ -139,8 +141,8 @@ const actionForm = $("#actionForm");
 let products = [];
 
 let currentAction = "sale";
-let totalSales = 8450;
-let salesCount = 3;
+let totalSales = 0;
+let salesCount = 0;
 
 const money = (amount) => "KSh " + Number(amount).toLocaleString("en-KE");
 
@@ -174,6 +176,23 @@ async function loadProductsFromDatabase() {
     tone: "sugar"
   }));
   renderInventory();
+}
+
+async function loadSalesFromDatabase() {
+  if (!currentBusinessId) return;
+  const startOfDay = new Date();
+  startOfDay.setHours(0, 0, 0, 0);
+  const { data, error } = await supabaseClient.from("sales").select("id,total_amount,payment_method,notes,sold_at").eq("business_id", currentBusinessId).order("sold_at", { ascending: false }).limit(50);
+  if (error) { console.error("Could not load sales:", error); return; }
+  const todaySalesRows = data.filter(sale => new Date(sale.sold_at) >= startOfDay);
+  totalSales = todaySalesRows.reduce((sum, sale) => sum + Number(sale.total_amount), 0);
+  salesCount = todaySalesRows.length;
+  $("#todaySales").textContent = money(totalSales);
+  $("#transactionList").innerHTML = data.length ? data.slice(0, 5).map(sale => {
+    const when = new Date(sale.sold_at).toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short" });
+    const method = sale.payment_method === "mpesa" ? "M-Pesa" : sale.payment_method.charAt(0).toUpperCase() + sale.payment_method.slice(1);
+    return '<div class="transaction-row"><div class="transaction-symbol">+</div><div class="transaction-info"><strong>Walk-in customer</strong><small>' + when + ' - ' + escapeHTML(method) + '</small></div><strong class="transaction-amount">+ ' + money(sale.total_amount) + '</strong><span class="paid-tag">Paid</span></div>';
+  }).join("") : '<p class="muted">No sales recorded yet.</p>';
 }
 
 function renderInventory() {
@@ -304,16 +323,22 @@ actionForm.addEventListener("submit", async event => {
 
   if (currentAction === "sale") {
     const amount = Number(data.amount);
-    if (!Number.isFinite(amount) || amount <= 0) return;
-    totalSales += amount;
-    salesCount += 1;
-    $("#todaySales").textContent = money(totalSales);
-    const row = document.createElement("div");
-    row.className = "transaction-row";
-    row.innerHTML = `<div class="transaction-symbol">↗</div><div class="transaction-info"><strong>Walk-in customer</strong><small>Just now · ${Number(data.items)} item(s) · ${escapeHTML(data.method)}</small></div><strong class="transaction-amount">+ ${money(amount)}</strong><span class="paid-tag">Paid</span>`;
-    $("#transactionList").prepend(row);
-    formMessage.textContent = "Sale recorded in this demo session.";
-    setTimeout(closeModal, 700);
+    const itemCount = Number(data.items);
+    if (!Number.isFinite(amount) || amount <= 0 || !Number.isInteger(itemCount) || itemCount < 1) { formMessage.textContent = "Enter a valid sale amount and item count."; return; }
+    if (!currentBusinessId) { formMessage.textContent = "Your workspace is not ready. Please sign in again."; return; }
+    const saveButton = $("#saveAction");
+    saveButton.disabled = true;
+    saveButton.textContent = "Saving...";
+    try {
+      const paymentMethod = data.method.toLowerCase() === "m-pesa" ? "mpesa" : data.method.toLowerCase();
+      const { error } = await supabaseClient.from("sales").insert({ business_id: currentBusinessId, total_amount: amount, payment_method: paymentMethod, notes: itemCount + " item(s)" });
+      if (error) throw error;
+      await loadSalesFromDatabase();
+      formMessage.textContent = "Sale saved to your Msingi workspace.";
+      setTimeout(closeModal, 900);
+    } catch (error) { formMessage.textContent = "Could not save sale: " + error.message; }
+    finally { saveButton.disabled = false; saveButton.textContent = "Save sale"; }
+    return;
   }
 
   if (currentAction === "expense") {
