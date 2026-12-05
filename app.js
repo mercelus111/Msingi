@@ -84,3 +84,34 @@ authForm.addEventListener("submit", async (event) => {
       if (error) throw error;
       await showWorkspace(data.user);
     };
+  } catch (error) {
+    authMessage.style.color = "#b45c42";
+    authMessage.textContent = error.message || "Something went wrong. Please try again.";
+  } finally {
+    authSubmit.disabled = false;
+    authSubmit.textContent = authMode === "workspace" ? "Create workspace" : authMode === "signup" ? "Create account" : "Sign in";
+  }
+});
+
+(async function initialiseAuth() {
+  try {
+    const { data: { session }, error } = await supabaseClient.auth.getSession();
+    if (error) throw error;
+    if (session && session.user) {
+      await showWorkspace(session.user);
+    } else {
+      authGate.hidden = false;
+    }
+    supabaseClient.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") {
+        currentUser = null;
+        authGate.hidden = false;
+        setAuthMode("signin");
+      }
+    });
+  } catch (error) {
+    authGate.hidden = false;
+    authMessage.textContent = "Msingi couldn't connect to its account service. Refresh and try again.";
+    console.error("Msingi authentication initialisation:", error);
+  }
+})();
