@@ -1,3 +1,110 @@
+
+/* Msingi authentication: browser uses the public publishable key only. */
+const SUPABASE_URL = "https://oezjcdouqzpsidcxuvzx.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_cHXFjZ1xnAKuXDPoitR2PQ_ZpIZNWxj";
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const authGate = document.querySelector("#authGate");
+const authForm = document.querySelector("#authForm");
+const authTitle = document.querySelector("#authTitle");
+const authIntro = document.querySelector("#authIntro");
+const authMessage = document.querySelector("#authMessage");
+const authSubmit = document.querySelector("#authSubmit");
+const authToggle = document.querySelector("#authToggle");
+const businessNameField = document.querySelector("#businessNameField");
+let authMode = "signin";
+let currentUser = null;
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const creating = mode === "signup";
+  authTitle.textContent = creating ? "Create your account." : "Welcome back.";
+  authIntro.textContent = creating ? "Start a secure workspace for your shop." : "Sign in to access your business workspace.";
+  authSubmit.textContent = creating ? "Create account" : "Sign in";
+  authToggle.textContent = creating ? "Already have an account? Sign in" : "New to Msingi? Create an account";
+  businessNameField.hidden = !creating;
+  document.querySelector("#authPassword").autocomplete = creating ? "new-password" : "current-password";
+  authMessage.textContent = "";
+}
+authToggle.addEventListener("click", () => setAuthMode(authMode === "signin" ? "signup" : "signin"));
+
+async function showWorkspace(user) {
+  currentUser = user;
+  const { data: businesses, error } = await supabaseClient
+    .from("businesses").select("id,name").eq("owner_id", user.id).limit(1);
+  if (error) {
+    authMessage.textContent = "We couldn't load your workspace: " + error.message;
+    return;
+  }
+  if (!businesses.length) {
+    const name = document.querySelector("#businessName").value.trim();
+    if (!name) {
+      setAuthMode("signup");
+      authMessage.textContent = "Please enter your business name to finish setting up your workspace.";
+      return;
+    }
+    const { error: insertError } = await supabaseClient.from("businesses").insert({
+      owner_id: user.id, name, currency: "KES"
+    });
+    if (insertError) {
+      authMessage.textContent = "Account created, but workspace setup needs attention: " + insertError.message;
+      return;
+    }
+  }
+  authGate.hidden = true;
+  const profileName = user.email ? user.email.split("@")[0] : "Business owner";
+  document.querySelectorAll(".profile strong").forEach(el => el.textContent = profileName);
+  document.querySelectorAll(".profile small").forEach(el => el.textContent = "Signed in");
+}
+
+authForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  authMessage.textContent = "";
+  authSubmit.disabled = true;
+  authSubmit.textContent = "Please wait...";
+  const email = document.querySelector("#authEmail").value.trim();
+  const password = document.querySelector("#authPassword").value;
+  try {
+    if (authMode === "signup") {
+      const businessName = document.querySelector("#businessName").value.trim();
+      if (!businessName) throw new Error("Enter your business name.");
+      const { data, error } = await supabaseClient.auth.signUp({ email, password });
+      if (error) throw error;
+      if (!data.session) {
+        authMessage.style.color = "#347a55";
+        authMessage.textContent = "Account created. Check your email to confirm it, then return here and sign in.";
+        return;
+      }
+      await showWorkspace(data.user);
+    } else {
+      const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      await showWorkspace(data.user);
+    }
+  } catch (error) {
+    authMessage.style.color = "#b45c42";
+    authMessage.textContent = error.message || "Something went wrong. Please try again.";
+  } finally {
+    authSubmit.disabled = false;
+    authSubmit.textContent = authMode === "signup" ? "Create account" : "Sign in";
+  }
+});
+
+(async function initialiseAuth() {
+  const { data: { session } } = await supabaseClient.auth.getSession();
+  if (session?.user) {
+    await showWorkspace(session.user);
+  } else {
+    authGate.hidden = false;
+  }
+  supabaseClient.auth.onAuthStateChange((event, session) => {
+    if (event === "SIGNED_OUT") {
+      currentUser = null;
+      authGate.hidden = false;
+      setAuthMode("signin");
+    }
+  });
+})();
+
 const $ = (selector) => document.querySelector(selector);
 
 const modalBackdrop = $("#modalBackdrop");
