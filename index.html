@@ -138,6 +138,33 @@
       </form>
     </section>
   </div>
+
+  <div id="authGate" class="auth-gate">
+    <section class="auth-card">
+      <div class="auth-brand"><span class="brand-mark">M</span><strong>msingi<span>.</span></strong></div>
+      <p class="eyebrow">YOUR BUSINESS, IN GOOD ORDER</p>
+      <h1 id="authTitle">Welcome back.</h1>
+      <p class="auth-intro" id="authIntro">Sign in to access your business workspace.</p>
+      <form id="authForm">
+        <div class="field"><label for="authEmail">Email address</label><input id="authEmail" type="email" autocomplete="email" required placeholder="you@example.com"></div>
+        <div class="field"><label for="authPassword">Password</label><input id="authPassword" type="password" autocomplete="current-password" minlength="6" required placeholder="At least 6 characters"></div>
+        <div class="field" id="businessNameField" hidden><label for="businessName">Business name</label><input id="businessName" type="text" placeholder="e.g. Akida Mini Market"></div>
+        <p id="authMessage" class="auth-message" role="status"></p>
+        <button id="authSubmit" class="primary-button auth-submit" type="submit">Sign in</button>
+      </form>
+      <button id="authToggle" class="auth-toggle" type="button">New to Msingi? Create an account</button>
+      <p class="auth-security">Your account is protected by Supabase authentication.</p>
+    </section>
+  </div>
+  <style>
+    .auth-gate{position:fixed;inset:0;z-index:30;background:#f4f7f4;display:grid;place-items:center;padding:20px;overflow:auto}
+    .auth-gate[hidden]{display:none}.auth-card{width:min(100%,420px);background:#fff;border:1px solid #e5ece7;border-radius:18px;padding:30px;box-shadow:0 18px 55px #173b2d12}
+    .auth-brand{display:flex;align-items:center;gap:10px;margin-bottom:32px;color:#173b2d;font:800 22px Manrope,sans-serif}.auth-brand .brand-mark{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:#d5f1df;color:#174631}.auth-brand strong span{color:#2f8b62}
+    .auth-card h1{font:800 28px Manrope,sans-serif;letter-spacing:-1px;margin:8px 0}.auth-intro{font-size:13px;color:#7b8781;line-height:1.6;margin:0 0 23px}.auth-card .eyebrow{color:#829188}.auth-submit{width:100%;margin-top:8px;padding:13px}.auth-toggle{width:100%;border:0;background:none;color:#347a55;font:600 12px 'DM Sans',sans-serif;padding:18px 0 4px;cursor:pointer}.auth-security{text-align:center;color:#a0aaa3;font-size:10px;margin:20px 0 0}.auth-message{min-height:18px;color:#b45c42;font-size:11px;line-height:1.5}
+    @media(max-width:480px){.auth-card{padding:23px}.auth-card h1{font-size:25px}}
+  </style>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="app.js"></script>
 </body>
 </html>
