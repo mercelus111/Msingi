@@ -331,11 +331,12 @@ actionForm.addEventListener("submit", async event => {
     saveButton.textContent = "Saving...";
     try {
       const paymentMethod = data.method.toLowerCase() === "m-pesa" ? "mpesa" : data.method.toLowerCase();
-      const { error } = await supabaseClient.from("sales").insert({ business_id: currentBusinessId, total_amount: amount, payment_method: paymentMethod, notes: itemCount + " item(s)" });
+      const { data: savedSale, error } = await supabaseClient.from("sales").insert({ business_id: currentBusinessId, total_amount: amount, payment_method: paymentMethod, notes: itemCount + " item(s)" }).select("id,business_id,total_amount,sold_at").single();
       if (error) throw error;
+      if (!savedSale || savedSale.business_id !== currentBusinessId) throw new Error("The database did not confirm this sale.");
       await loadSalesFromDatabase();
-      formMessage.textContent = "Sale saved to your Msingi workspace.";
-      setTimeout(closeModal, 900);
+      formMessage.textContent = "Sale saved and confirmed in your Msingi workspace.";
+      setTimeout(closeModal, 1200);
     } catch (error) { formMessage.textContent = "Could not save sale: " + error.message; }
     finally { saveButton.disabled = false; saveButton.textContent = "Save sale"; }
     return;
