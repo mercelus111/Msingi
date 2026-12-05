@@ -28,10 +28,13 @@ function setAuthMode(mode) {
   authSubmit.textContent = workspace ? "Create workspace" : creating ? "Create account" : "Sign in";
   authToggle.hidden = workspace;
   authToggle.textContent = creating ? "Already have an account? Sign in" : "New to Msingi? Create an account";
-  businessNameField.hidden = !(creating || workspace);
+  const showBusinessName = creating || workspace;
+  businessNameField.hidden = !showBusinessName;
+  businessNameField.style.display = showBusinessName ? "grid" : "none";
   authMessage.textContent = "";
 }
 authToggle.addEventListener("click", () => setAuthMode(authMode === "signin" ? "signup" : "signin"));
+setAuthMode("signin");
 
 async function showWorkspace(user) {
   currentUser = user;
