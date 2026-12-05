@@ -2,7 +2,7 @@
 /* Msingi authentication: browser uses the public publishable key only. */
 const SUPABASE_URL = "https://oezjcdouqzpsidcxuvzx.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_cHXFjZ1xnAKuXDPoitR2PQ_ZpIZNWxj";
-const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const supabaseClient = window.supabase?.createClient ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY) : null;
 const authGate = document.querySelector("#authGate");
 const authForm = document.querySelector("#authForm");
 const authTitle = document.querySelector("#authTitle");
@@ -58,6 +58,7 @@ authForm.addEventListener("submit", async (event) => {
   const email = document.querySelector("#authEmail").value.trim();
   const password = document.querySelector("#authPassword").value;
   try {
+    if (!supabaseClient) throw new Error("The account service did not load. Check your internet connection, then refresh the page.");
     if (authMode === "workspace") {
       const businessName = document.querySelector("#businessName").value.trim();
       if (!businessName) throw new Error("Enter your business name.");
@@ -95,6 +96,7 @@ authForm.addEventListener("submit", async (event) => {
 
 (async function initialiseAuth() {
   try {
+    if (!supabaseClient) throw new Error("Supabase library did not load. Check your internet connection and refresh.");
     const { data: { session }, error } = await supabaseClient.auth.getSession();
     if (error) throw error;
     if (session && session.user) {
@@ -111,7 +113,7 @@ authForm.addEventListener("submit", async (event) => {
     });
   } catch (error) {
     authGate.hidden = false;
-    authMessage.textContent = "Msingi couldn't connect to its account service. Refresh and try again.";
+    authMessage.textContent = error.message || "Msingi couldn't connect to its account service. Refresh and try again.";
     console.error("Msingi authentication initialisation:", error);
   }
 })();
