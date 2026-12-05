@@ -13,6 +13,7 @@ const authToggle = document.querySelector("#authToggle");
 const businessNameField = document.querySelector("#businessNameField");
 let authMode = "signin";
 let currentUser = null;
+let currentBusinessId = null;
 
 function setAuthMode(mode) {
   authMode = mode;
@@ -45,9 +46,12 @@ async function showWorkspace(user) {
     return;
   }
   if (!businesses.length) {
+    currentBusinessId = null;
     setAuthMode("workspace");
     return;
   }
+  currentBusinessId = businesses[0].id;
+  await loadProductsFromDatabase();
   authGate.hidden = true;
   const profileName = user.email ? user.email.split("@")[0] : "Business owner";
   document.querySelectorAll(".profile strong").forEach(el => el.textContent = profileName);
@@ -65,10 +69,12 @@ authForm.addEventListener("submit", async (event) => {
     if (authMode === "workspace") {
       const businessName = document.querySelector("#businessName").value.trim();
       if (!businessName) throw new Error("Enter your business name.");
-      const { error } = await supabaseClient.from("businesses").insert({
+      const { data: business, error } = await supabaseClient.from("businesses").insert({
         owner_id: currentUser.id, name: businessName, currency: "KES"
-      });
+      }).select("id").single();
       if (error) throw error;
+      currentBusinessId = business.id;
+      await loadProductsFromDatabase();
       authGate.hidden = true;
       document.querySelectorAll(".profile strong").forEach(el => el.textContent = currentUser.email.split("@")[0]);
       document.querySelectorAll(".profile small").forEach(el => el.textContent = "Signed in");
@@ -130,12 +136,7 @@ const modalFields = $("#modalFields");
 const formMessage = $("#formMessage");
 const actionForm = $("#actionForm");
 
-const products = [
-  { name: "Maize flour 2kg", stock: 18, price: 165, code: "M", tone: "maize" },
-  { name: "Fresh milk 500ml", stock: 6, price: 65, code: "F", tone: "milk" },
-  { name: "Sugar 1kg", stock: 24, price: 180, code: "S", tone: "sugar" },
-  { name: "Bread 400g", stock: 4, price: 70, code: "B", tone: "bread" }
-];
+let products = [];
 
 let currentAction = "sale";
 let totalSales = 8450;
@@ -151,17 +152,41 @@ function updateDate() {
 }
 updateDate();
 
+async function loadProductsFromDatabase() {
+  if (!currentBusinessId) return;
+  const { data, error } = await supabaseClient
+    .from("products")
+    .select("id,name,sku,category,cost_price,selling_price,stock_quantity,low_stock_level")
+    .eq("business_id", currentBusinessId)
+    .order("created_at", { ascending: false });
+  if (error) {
+    console.error("Could not load products:", error);
+    alert("Msingi couldn't load your saved products: " + error.message);
+    return;
+  }
+  products = data.map(item => ({
+    id: item.id,
+    name: item.name,
+    stock: item.stock_quantity,
+    price: Number(item.selling_price),
+    lowStockLevel: item.low_stock_level,
+    code: item.name.charAt(0).toUpperCase(),
+    tone: "sugar"
+  }));
+  renderInventory();
+}
+
 function renderInventory() {
-  $("#inventoryRows").innerHTML = products.slice(0, 5).map((product) => {
+  $("#inventoryRows").innerHTML = products.length ? products.slice(0, 5).map((product) => {
     const low = product.stock <= 7;
     return `<tr>
       <td><span class="product-avatar ${product.tone}">${escapeHTML(product.code)}</span><span class="product-name">${escapeHTML(product.name)}</span></td>
       <td>${product.stock} units</td><td>${money(product.price)}</td>
       <td><span class="status-pill ${low ? "low" : "healthy"}">${low ? "Low stock" : "In stock"}</span></td>
     </tr>`;
-  }).join("");
+  }).join("") : '<tr><td colspan="4">No products yet. Add your first product to get started.</td></tr>';
   $("#stockCount").textContent = products.reduce((sum, p) => sum + p.stock, 0);
-  $("#lowStockCount").textContent = products.filter(p => p.stock <= 7).length;
+  $("#lowStockCount").textContent = products.filter(p => p.stock <= (p.lowStockLevel ?? 5)).length;
 }
 
 function escapeHTML(value) {
@@ -225,23 +250,56 @@ document.addEventListener("keydown", event => {
   if (event.key === "Escape" && !modalBackdrop.hidden) closeModal();
 });
 
-actionForm.addEventListener("submit", event => {
+actionForm.addEventListener("submit", async event => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(actionForm).entries());
 
   if (currentAction === "product") {
     const productName = data.name.trim();
-    if (!productName) return;
-    products.unshift({
-      name: productName,
-      stock: Number(data.stock),
-      price: Number(data.price),
-      code: productName.charAt(0).toUpperCase(),
-      tone: "sugar"
-    });
-    renderInventory();
-    formMessage.textContent = "Product added to this demo session.";
-    setTimeout(closeModal, 700);
+    const stock = Number(data.stock);
+    const price = Number(data.price);
+    if (!productName || !Number.isInteger(stock) || stock < 0 || !Number.isFinite(price) || price <= 0) {
+      formMessage.textContent = "Enter a valid name, whole-number stock quantity and selling price.";
+      return;
+    }
+    if (!currentBusinessId) {
+      formMessage.textContent = "Your business workspace isn't ready. Please sign out and sign in again.";
+      return;
+    }
+    const saveButton = $("#saveAction");
+    saveButton.disabled = true;
+    saveButton.textContent = "Saving...";
+    formMessage.textContent = "";
+    try {
+      const { data: savedProduct, error } = await supabaseClient.from("products").insert({
+        business_id: currentBusinessId,
+        name: productName,
+        stock_quantity: stock,
+        selling_price: price,
+        cost_price: 0,
+        category: "General",
+        low_stock_level: 5
+      }).select("id,name,selling_price,stock_quantity,low_stock_level").single();
+      if (error) throw error;
+      products.unshift({
+        id: savedProduct.id,
+        name: savedProduct.name,
+        stock: savedProduct.stock_quantity,
+        price: Number(savedProduct.selling_price),
+        lowStockLevel: savedProduct.low_stock_level,
+        code: savedProduct.name.charAt(0).toUpperCase(),
+        tone: "sugar"
+      });
+      renderInventory();
+      formMessage.textContent = "Product saved to your Msingi workspace.";
+      setTimeout(closeModal, 900);
+    } catch (error) {
+      formMessage.textContent = "Couldn't save product: " + error.message;
+    } finally {
+      saveButton.disabled = false;
+      saveButton.textContent = "Add product";
+    }
+    return;
   }
 
   if (currentAction === "sale") {
