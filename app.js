@@ -179,56 +179,81 @@ async function loadProductsFromDatabase() {
   }));
   renderInventory();
 
-$("#chartPeriod").addEventListener("change", event => {
-  chartPeriodDays = Number(event.target.value) === 30 ? 30 : 7;
-  loadSalesFromDatabase();
-});
 }
 
-let salesChartInstance = null;
-let paymentChartInstance = null;
 let chartPeriodDays = 7;
 
 function renderPaymentCharts(sales) {
   const periodStart = new Date();
   periodStart.setHours(0, 0, 0, 0);
-  const localDateKey = date => date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
   periodStart.setDate(periodStart.getDate() - (chartPeriodDays - 1));
-  const periodSales = sales.filter(sale => new Date(sale.sold_at) >= periodStart);
+  const dateKey = date => date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
   const dailyTotals = {};
   const methods = { cash: 0, mpesa: 0, card: 0, other: 0 };
+
   for (let i = 0; i < chartPeriodDays; i++) {
     const day = new Date(periodStart);
     day.setDate(periodStart.getDate() + i);
-    dailyTotals[localDateKey(day)] = 0;
+    dailyTotals[dateKey(day)] = 0;
   }
-  periodSales.forEach(sale => {
-    const key = localDateKey(new Date(sale.sold_at));
-    if (Object.prototype.hasOwnProperty.call(dailyTotals, key)) dailyTotals[key] += Number(sale.total_amount);
+
+  sales.forEach(sale => {
+    const soldAt = new Date(sale.sold_at);
+    const key = dateKey(soldAt);
+    const amount = Number(sale.total_amount) || 0;
+    if (Object.prototype.hasOwnProperty.call(dailyTotals, key)) dailyTotals[key] += amount;
     const method = String(sale.payment_method || "other").toLowerCase();
-    if (Object.prototype.hasOwnProperty.call(methods, method)) methods[method] += Number(sale.total_amount);
-    else methods.other += Number(sale.total_amount);
+    if (Object.prototype.hasOwnProperty.call(methods, method)) methods[method] += amount;
+    else methods.other += amount;
   });
-  const labels = Object.keys(dailyTotals).map(day => new Date(day + "T00:00:00").toLocaleDateString("en-KE", { day: "numeric", month: "short" }));
+
+  const labels = Object.keys(dailyTotals).map(day =>
+    new Date(day + "T00:00:00").toLocaleDateString("en-KE", { day: "numeric", month: "short" })
+  );
   const values = Object.values(dailyTotals);
+  const maxSales = Math.max(...values, 1);
+  const lineWidth = 640, lineHeight = 220, left = 62, right = 18, top = 18, bottom = 42;
+  const plotWidth = lineWidth - left - right, plotHeight = lineHeight - top - bottom;
+  const xAt = index => left + (values.length === 1 ? plotWidth / 2 : index * plotWidth / (values.length - 1));
+  const yAt = value => top + plotHeight - (value / maxSales) * plotHeight;
+  const points = values.map((value, index) => xAt(index) + "," + yAt(value)).join(" ");
+  const gridLines = [0, 0.25, 0.5, 0.75, 1].map(fraction => {
+    const y = top + plotHeight - fraction * plotHeight;
+    const amount = maxSales * fraction;
+    return '<line x1="' + left + '" y1="' + y + '" x2="' + (lineWidth - right) + '" y2="' + y + '" stroke="#e8eee9" stroke-width="1"/>' +
+      '<text x="' + (left - 9) + '" y="' + (y + 4) + '" text-anchor="end" fill="#718078" font-size="10">' + amount.toLocaleString("en-KE", { maximumFractionDigits: 0 }) + '</text>';
+  }).join("");
+  const xLabels = labels.map((label, index) =>
+    '<text x="' + xAt(index) + '" y="' + (lineHeight - 12) + '" text-anchor="middle" fill="#718078" font-size="10">' + label + '</text>'
+  ).join("");
+  const dots = values.map((value, index) =>
+    '<circle cx="' + xAt(index) + '" cy="' + yAt(value) + '" r="4" fill="#2f8b62"><title>' + labels[index] + ': ' + money(value) + '</title></circle>'
+  ).join("");
+  const lineSvg = '<svg viewBox="0 0 ' + lineWidth + ' ' + lineHeight + '" role="img" aria-label="Sales revenue line chart" preserveAspectRatio="none">' +
+    gridLines + '<polygon points="' + left + ',' + (top + plotHeight) + ' ' + points + ' ' + (lineWidth - right) + ',' + (top + plotHeight) + '" fill="rgba(47,139,98,.10)"/>' +
+    '<polyline points="' + points + '" fill="none" stroke="#2f8b62" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' + dots + xLabels + '</svg>';
+  $("#salesLineChart").innerHTML = lineSvg;
+
   const methodLabels = ["Cash", "M-Pesa", "Card", "Other"];
   const methodValues = [methods.cash, methods.mpesa, methods.card, methods.other];
-  if (!window.Chart) {
-    $("#salesLineChart").replaceWith('<p class="muted">Charts could not load. Refresh when you have an internet connection.</p>');
-    return;
-  }
-  if (salesChartInstance) salesChartInstance.destroy();
-  if (paymentChartInstance) paymentChartInstance.destroy();
-  salesChartInstance = new Chart($("#salesLineChart"), {
-    type: "line",
-    data: { labels, datasets: [{ label: "Sales revenue", data: values, borderColor: "#2f8b62", backgroundColor: "rgba(47,139,98,.12)", fill: true, tension: .32, pointRadius: 3 }] },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => money(ctx.parsed.y) } } }, scales: { y: { beginAtZero: true, ticks: { callback: value => "KSh " + Number(value).toLocaleString("en-KE") } } } }
-  });
-  paymentChartInstance = new Chart($("#paymentBarChart"), {
-    type: "bar",
-    data: { labels: methodLabels, datasets: [{ label: "Payments received", data: methodValues, backgroundColor: ["#6b9b7c", "#4e86bd", "#9a83bd", "#d49b59"], borderRadius: 6 }] },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => money(ctx.parsed.y) } } }, scales: { y: { beginAtZero: true, ticks: { callback: value => "KSh " + Number(value).toLocaleString("en-KE") } } } }
-  });
+  const maxMethod = Math.max(...methodValues, 1);
+  const barWidth = 520, barHeight = 220, barLeft = 72, barRight = 20, barTop = 18, barBottom = 38;
+  const barPlotWidth = barWidth - barLeft - barRight, barPlotHeight = barHeight - barTop - barBottom;
+  const barColors = ["#6b9b7c", "#4e86bd", "#9a83bd", "#d49b59"];
+  const barGrid = [0, 0.25, 0.5, 0.75, 1].map(fraction => {
+    const x = barLeft + fraction * barPlotWidth;
+    return '<line x1="' + x + '" y1="' + barTop + '" x2="' + x + '" y2="' + (barHeight - barBottom) + '" stroke="#e8eee9"/>' +
+      '<text x="' + x + '" y="' + (barHeight - 12) + '" text-anchor="middle" fill="#718078" font-size="10">' +
+      (maxMethod * fraction).toLocaleString("en-KE", { maximumFractionDigits: 0 }) + '</text>';
+  }).join("");
+  const bars = methodValues.map((value, index) => {
+    const y = barTop + index * 43 + 3;
+    const width = value / maxMethod * barPlotWidth;
+    return '<text x="' + (barLeft - 10) + '" y="' + (y + 14) + '" text-anchor="end" fill="#53645a" font-size="11">' + methodLabels[index] + '</text>' +
+      '<rect x="' + barLeft + '" y="' + y + '" width="' + Math.max(width, value > 0 ? 2 : 0) + '" height="21" rx="5" fill="' + barColors[index] + '"><title>' + methodLabels[index] + ': ' + money(value) + '</title></rect>' +
+      '<text x="' + Math.min(barLeft + width + 7, barWidth - 5) + '" y="' + (y + 14) + '" fill="#53645a" font-size="10">' + (value ? value.toLocaleString("en-KE") : "0") + '</text>';
+  }).join("");
+  $("#paymentBarChart").innerHTML = '<svg viewBox="0 0 ' + barWidth + ' ' + barHeight + '" role="img" aria-label="Payments by method bar chart" preserveAspectRatio="none">' + barGrid + bars + '</svg>';
 }
 
 async function loadSalesFromDatabase() {
