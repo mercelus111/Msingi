@@ -53,6 +53,7 @@ async function showWorkspace(user) {
   currentBusinessId = businesses[0].id;
   await loadProductsFromDatabase();
   await loadSalesFromDatabase();
+  await loadExpensesFromDatabase();
   authGate.hidden = true;
   const profileName = user.email ? user.email.split("@")[0] : "Business owner";
   document.querySelectorAll(".profile strong").forEach(el => el.textContent = profileName);
@@ -77,6 +78,7 @@ authForm.addEventListener("submit", async (event) => {
       currentBusinessId = business.id;
       await loadProductsFromDatabase();
       await loadSalesFromDatabase();
+  await loadExpensesFromDatabase();
       authGate.hidden = true;
       document.querySelectorAll(".profile strong").forEach(el => el.textContent = currentUser.email.split("@")[0]);
       document.querySelectorAll(".profile small").forEach(el => el.textContent = "Signed in");
@@ -178,11 +180,56 @@ async function loadProductsFromDatabase() {
   renderInventory();
 }
 
+let salesChartInstance = null;
+let paymentChartInstance = null;
+let chartPeriodDays = 7;
+
+function renderPaymentCharts(sales) {
+  const periodStart = new Date();
+  periodStart.setHours(0, 0, 0, 0);
+  periodStart.setDate(periodStart.getDate() - (chartPeriodDays - 1));
+  const periodSales = sales.filter(sale => new Date(sale.sold_at) >= periodStart);
+  const dailyTotals = {};
+  const methods = { cash: 0, mpesa: 0, card: 0, other: 0 };
+  for (let i = 0; i < chartPeriodDays; i++) {
+    const day = new Date(periodStart);
+    day.setDate(periodStart.getDate() + i);
+    dailyTotals[day.toISOString().slice(0, 10)] = 0;
+  }
+  periodSales.forEach(sale => {
+    const key = new Date(sale.sold_at).toLocaleDateString("en-CA");
+    if (Object.prototype.hasOwnProperty.call(dailyTotals, key)) dailyTotals[key] += Number(sale.total_amount);
+    const method = String(sale.payment_method || "other").toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(methods, method)) methods[method] += Number(sale.total_amount);
+    else methods.other += Number(sale.total_amount);
+  });
+  const labels = Object.keys(dailyTotals).map(day => new Date(day + "T00:00:00").toLocaleDateString("en-KE", { day: "numeric", month: "short" }));
+  const values = Object.values(dailyTotals);
+  const methodLabels = ["Cash", "M-Pesa", "Card", "Other"];
+  const methodValues = [methods.cash, methods.mpesa, methods.card, methods.other];
+  if (!window.Chart) {
+    $("#salesLineChart").replaceWith('<p class="muted">Charts could not load. Refresh when you have an internet connection.</p>');
+    return;
+  }
+  if (salesChartInstance) salesChartInstance.destroy();
+  if (paymentChartInstance) paymentChartInstance.destroy();
+  salesChartInstance = new Chart($("#salesLineChart"), {
+    type: "line",
+    data: { labels, datasets: [{ label: "Sales revenue", data: values, borderColor: "#2f8b62", backgroundColor: "rgba(47,139,98,.12)", fill: true, tension: .32, pointRadius: 3 }] },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => money(ctx.parsed.y) } } }, scales: { y: { beginAtZero: true, ticks: { callback: value => "KSh " + Number(value).toLocaleString("en-KE") } } } }
+  });
+  paymentChartInstance = new Chart($("#paymentBarChart"), {
+    type: "bar",
+    data: { labels: methodLabels, datasets: [{ label: "Payments received", data: methodValues, backgroundColor: ["#6b9b7c", "#4e86bd", "#9a83bd", "#d49b59"], borderRadius: 6 }] },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => money(ctx.parsed.y) } } }, scales: { y: { beginAtZero: true, ticks: { callback: value => "KSh " + Number(value).toLocaleString("en-KE") } } } }
+  });
+}
+
 async function loadSalesFromDatabase() {
   if (!currentBusinessId) return;
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
-  const { data, error } = await supabaseClient.from("sales").select("id,total_amount,payment_method,notes,sold_at").eq("business_id", currentBusinessId).order("sold_at", { ascending: false }).limit(50);
+  const { data, error } = await supabaseClient.from("sales").select("id,total_amount,payment_method,notes,sold_at").eq("business_id", currentBusinessId).order("sold_at", { ascending: false });
   if (error) { console.error("Could not load sales:", error); return; }
   const todaySalesRows = data.filter(sale => new Date(sale.sold_at) >= startOfDay);
   totalSales = todaySalesRows.reduce((sum, sale) => sum + Number(sale.total_amount), 0);
@@ -191,8 +238,20 @@ async function loadSalesFromDatabase() {
   $("#transactionList").innerHTML = data.length ? data.slice(0, 5).map(sale => {
     const when = new Date(sale.sold_at).toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short" });
     const method = sale.payment_method === "mpesa" ? "M-Pesa" : sale.payment_method.charAt(0).toUpperCase() + sale.payment_method.slice(1);
-    return '<div class="transaction-row"><div class="transaction-symbol">+</div><div class="transaction-info"><strong>Walk-in customer</strong><small>' + when + ' - ' + escapeHTML(method) + '</small></div><strong class="transaction-amount">+ ' + money(sale.total_amount) + '</strong><span class="paid-tag">Paid</span></div>';
+    return '<div class="transaction-row"><div class="transaction-symbol">+</div><div class="transaction-info"><strong>Walk-in customer</strong><small>' + when + ' - ' + escapeHTML(method) + '</small></div><strong class="transaction-amount">+ ' + money(sale.total_amount) + '</strong><span class="paid-tag">Recorded</span></div>';
   }).join("") : '<p class="muted">No sales recorded yet.</p>';
+  renderPaymentCharts(data);
+}
+
+async function loadExpensesFromDatabase() {
+  if (!currentBusinessId) return;
+  const startOfDay = new Date();
+  startOfDay.setHours(0, 0, 0, 0);
+  const { data, error } = await supabaseClient.from("expenses").select("id,description,category,amount,spent_at").eq("business_id", currentBusinessId).order("spent_at", { ascending: false });
+  if (error) { console.error("Could not load expenses:", error); return; }
+  const todayTotal = data.filter(item => new Date(item.spent_at) >= startOfDay).reduce((sum, item) => sum + Number(item.amount), 0);
+  const expenseValue = $("#expensesToday");
+  if (expenseValue) expenseValue.textContent = money(todayTotal);
 }
 
 function renderInventory() {
@@ -383,6 +442,7 @@ actionForm.addEventListener("submit", async event => {
       }
       await loadProductsFromDatabase();
       await loadSalesFromDatabase();
+  await loadExpensesFromDatabase();
       formMessage.textContent = "Sale saved. " + confirmedSale.product_name + " stock is now " + confirmedSale.new_stock + ".";
       setTimeout(closeModal, 1400);
     } catch (error) {
@@ -395,8 +455,37 @@ actionForm.addEventListener("submit", async event => {
   }
 
   if (currentAction === "expense") {
-    formMessage.textContent = "Expense captured in this demo session. Expense history is coming next.";
-    setTimeout(closeModal, 900);
+    const description = data.name.trim();
+    const amount = Number(data.amount);
+    if (!description || !Number.isFinite(amount) || amount <= 0) {
+      formMessage.textContent = "Enter a description and a valid amount.";
+      return;
+    }
+    if (!currentBusinessId) {
+      formMessage.textContent = "Your workspace is not ready. Please sign in again.";
+      return;
+    }
+    const saveButton = $("#saveAction");
+    saveButton.disabled = true;
+    saveButton.textContent = "Saving...";
+    formMessage.textContent = "";
+    try {
+      const { error } = await supabaseClient.from("expenses").insert({
+        business_id: currentBusinessId,
+        description,
+        amount,
+        category: data.category
+      });
+      if (error) throw error;
+      await loadExpensesFromDatabase();
+      formMessage.textContent = "Expense saved to your business records.";
+      setTimeout(closeModal, 1000);
+    } catch (error) {
+      formMessage.textContent = "Couldn't save expense: " + error.message;
+    } finally {
+      saveButton.disabled = false;
+      saveButton.textContent = "Save expense";
+    }
   }
 });
 
