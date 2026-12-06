@@ -201,10 +201,12 @@ function renderPaymentCharts(sales) {
     const soldAt = new Date(sale.sold_at);
     const key = dateKey(soldAt);
     const amount = Number(sale.total_amount) || 0;
-    if (Object.prototype.hasOwnProperty.call(dailyTotals, key)) dailyTotals[key] += amount;
-    const method = String(sale.payment_method || "other").toLowerCase();
-    if (Object.prototype.hasOwnProperty.call(methods, method)) methods[method] += amount;
-    else methods.other += amount;
+    if (Object.prototype.hasOwnProperty.call(dailyTotals, key)) {
+      dailyTotals[key] += amount;
+      const method = String(sale.payment_method || "other").toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(methods, method)) methods[method] += amount;
+      else methods.other += amount;
+    }
   });
 
   const labels = Object.keys(dailyTotals).map(day =>
