@@ -221,8 +221,9 @@ function openModal(type) {
     sale: {
       title: "Record a sale",
       fields: `
-        <div class="field"><label for="saleAmount">Sale amount (KSh)</label><input id="saleAmount" name="amount" type="number" min="1" step="1" placeholder="e.g. 650" required></div>
-        <div class="field"><label for="saleItems">Number of items</label><input id="saleItems" name="items" type="number" min="1" step="1" value="1" required></div>
+        <div class="field"><label for="saleProduct">Product</label><select id="saleProduct" name="product" required><option value="">Choose a product</option>${products.map(product => '<option value="' + escapeHTML(product.id) + '">' + escapeHTML(product.name) + ' — ' + money(product.price) + ' (Stock: ' + product.stock + ')</option>').join("")}</select></div>
+        <div class="field"><label for="saleQuantity">Quantity</label><input id="saleQuantity" name="quantity" type="number" min="1" step="1" value="1" required></div>
+        <p id="saleTotalPreview" class="muted">Select a product to calculate the total.</p>
         <div class="field"><label for="saleMethod">Payment method</label><select id="saleMethod" name="method"><option>Cash</option><option>M-Pesa</option><option>Card</option><option>Other</option></select></div>`
     },
     product: {
@@ -246,7 +247,27 @@ function openModal(type) {
   $("#saveAction").textContent = type === "sale" ? "Save sale" : type === "product" ? "Add product" : "Save expense";
   modalBackdrop.hidden = false;
   document.body.style.overflow = "hidden";
-  const firstInput = modalFields.querySelector("input");
+  if (type === "sale") {
+    const productSelect = $("#saleProduct");
+    const quantityInput = $("#saleQuantity");
+    const preview = $("#saleTotalPreview");
+    const updatePreview = () => {
+      const product = products.find(item => item.id === productSelect.value);
+      const quantity = Number(quantityInput.value);
+      if (!product) {
+        preview.textContent = "Select a product to calculate the total.";
+        return;
+      }
+      if (!Number.isInteger(quantity) || quantity < 1) {
+        preview.textContent = "Enter a valid quantity.";
+        return;
+      }
+      preview.textContent = "Sale total: " + money(product.price * quantity) + " · Available stock: " + product.stock;
+    };
+    productSelect.addEventListener("change", updatePreview);
+    quantityInput.addEventListener("input", updatePreview);
+  }
+  const firstInput = modalFields.querySelector("input, select");
   if (firstInput) firstInput.focus();
 }
 
@@ -322,23 +343,54 @@ actionForm.addEventListener("submit", async event => {
   }
 
   if (currentAction === "sale") {
-    const amount = Number(data.amount);
-    const itemCount = Number(data.items);
-    if (!Number.isFinite(amount) || amount <= 0 || !Number.isInteger(itemCount) || itemCount < 1) { formMessage.textContent = "Enter a valid sale amount and item count."; return; }
-    if (!currentBusinessId) { formMessage.textContent = "Your workspace is not ready. Please sign in again."; return; }
+    const productId = data.product;
+    const quantity = Number(data.quantity);
+    const paymentMethod = data.method.toLowerCase() === "m-pesa" ? "mpesa" : data.method.toLowerCase();
+    const selectedProduct = products.find(product => product.id === productId);
+
+    if (!selectedProduct) {
+      formMessage.textContent = "Choose a product from your inventory.";
+      return;
+    }
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      formMessage.textContent = "Enter a valid whole-number quantity.";
+      return;
+    }
+    if (quantity > selectedProduct.stock) {
+      formMessage.textContent = "Not enough stock. Only " + selectedProduct.stock + " unit(s) are available.";
+      return;
+    }
+    if (!currentBusinessId) {
+      formMessage.textContent = "Your workspace is not ready. Please sign in again.";
+      return;
+    }
+
     const saveButton = $("#saveAction");
     saveButton.disabled = true;
-    saveButton.textContent = "Saving...";
+    saveButton.textContent = "Recording...";
+    formMessage.textContent = "";
     try {
-      const paymentMethod = data.method.toLowerCase() === "m-pesa" ? "mpesa" : data.method.toLowerCase();
-      const { data: savedSale, error } = await supabaseClient.from("sales").insert({ business_id: currentBusinessId, total_amount: amount, payment_method: paymentMethod, notes: itemCount + " item(s)" }).select("id,business_id,total_amount,sold_at").single();
+      const { data: savedSale, error } = await supabaseClient.rpc("record_product_sale", {
+        p_business_id: currentBusinessId,
+        p_product_id: productId,
+        p_quantity: quantity,
+        p_payment_method: paymentMethod
+      });
       if (error) throw error;
-      if (!savedSale || savedSale.business_id !== currentBusinessId) throw new Error("The database did not confirm this sale.");
+      const confirmedSale = Array.isArray(savedSale) ? savedSale[0] : savedSale;
+      if (!confirmedSale || !confirmedSale.sale_id) {
+        throw new Error("The database did not confirm the sale.");
+      }
+      await loadProductsFromDatabase();
       await loadSalesFromDatabase();
-      formMessage.textContent = "Sale saved and confirmed in your Msingi workspace.";
-      setTimeout(closeModal, 1200);
-    } catch (error) { formMessage.textContent = "Could not save sale: " + error.message; }
-    finally { saveButton.disabled = false; saveButton.textContent = "Save sale"; }
+      formMessage.textContent = "Sale saved. " + confirmedSale.product_name + " stock is now " + confirmedSale.new_stock + ".";
+      setTimeout(closeModal, 1400);
+    } catch (error) {
+      formMessage.textContent = "Could not record sale: " + error.message;
+    } finally {
+      saveButton.disabled = false;
+      saveButton.textContent = "Save sale";
+    }
     return;
   }
 
