@@ -74,13 +74,27 @@
         </article>
         <article class="metric-card">
           <div class="metric-top"><span>Expenses today</span><span class="metric-icon orange">↘</span></div>
-          <div class="metric-value">KSh 2,100</div>
+          <div class="metric-value" id="expensesToday">KSh 0</div>
           <div class="metric-foot"><span class="muted">Recorded business costs</span></div>
         </article>
         <article class="metric-card">
           <div class="metric-top"><span>Low-stock items</span><span class="metric-icon red">!</span></div>
           <div class="metric-value" id="lowStockCount">3</div>
           <div class="metric-foot"><span class="warning-text">Needs your attention</span></div>
+        </article>
+      </section>
+
+      <section class="charts-grid" aria-label="Sales and payment reports">
+        <article class="panel chart-panel">
+          <div class="panel-heading">
+            <div><p class="eyebrow">REVENUE TREND</p><h2>Sales over time</h2></div>
+            <select id="chartPeriod" class="chart-period" aria-label="Chart period"><option value="7">7 days</option><option value="30">30 days</option></select>
+          </div>
+          <div class="chart-wrap"><canvas id="salesLineChart" aria-label="Line chart showing daily sales revenue"></canvas></div>
+        </article>
+        <article class="panel chart-panel">
+          <div class="panel-heading"><div><p class="eyebrow">PAYMENT BREAKDOWN</p><h2>Payments by method</h2></div></div>
+          <div class="chart-wrap"><canvas id="paymentBarChart" aria-label="Bar chart comparing payment methods"></canvas></div>
         </article>
       </section>
 
@@ -164,7 +178,8 @@
     @media(max-width:480px){.auth-card{padding:23px}.auth-card h1{font-size:25px}}
   </style>
 
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>
