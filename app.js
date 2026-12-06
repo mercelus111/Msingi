@@ -537,3 +537,8 @@ document.querySelectorAll(".nav-link").forEach(link => {
 });
 
 renderInventory();
+
+$("#chartPeriod").addEventListener("change", event => {
+  chartPeriodDays = Number(event.target.value) === 30 ? 30 : 7;
+  loadSalesFromDatabase();
+});
