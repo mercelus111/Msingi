@@ -178,6 +178,11 @@ async function loadProductsFromDatabase() {
     tone: "sugar"
   }));
   renderInventory();
+
+$("#chartPeriod").addEventListener("change", event => {
+  chartPeriodDays = Number(event.target.value) === 30 ? 30 : 7;
+  loadSalesFromDatabase();
+});
 }
 
 let salesChartInstance = null;
@@ -187,6 +192,7 @@ let chartPeriodDays = 7;
 function renderPaymentCharts(sales) {
   const periodStart = new Date();
   periodStart.setHours(0, 0, 0, 0);
+  const localDateKey = date => date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
   periodStart.setDate(periodStart.getDate() - (chartPeriodDays - 1));
   const periodSales = sales.filter(sale => new Date(sale.sold_at) >= periodStart);
   const dailyTotals = {};
@@ -194,10 +200,10 @@ function renderPaymentCharts(sales) {
   for (let i = 0; i < chartPeriodDays; i++) {
     const day = new Date(periodStart);
     day.setDate(periodStart.getDate() + i);
-    dailyTotals[day.toISOString().slice(0, 10)] = 0;
+    dailyTotals[localDateKey(day)] = 0;
   }
   periodSales.forEach(sale => {
-    const key = new Date(sale.sold_at).toLocaleDateString("en-CA");
+    const key = localDateKey(new Date(sale.sold_at));
     if (Object.prototype.hasOwnProperty.call(dailyTotals, key)) dailyTotals[key] += Number(sale.total_amount);
     const method = String(sale.payment_method || "other").toLowerCase();
     if (Object.prototype.hasOwnProperty.call(methods, method)) methods[method] += Number(sale.total_amount);
